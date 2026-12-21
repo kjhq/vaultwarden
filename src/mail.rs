@@ -775,3 +775,52 @@ async fn send_email(address: &str, subject: &str, body_html: String, body_text: 
 
     send_with_selected_transport(email).await
 }
+
+#[cfg(all(test, sqlite))]
+mod tests {
+    use super::*;
+    use crate::db::test_db;
+
+    #[test]
+    fn subject_and_plain_text_are_not_html_escaped() {
+        test_db::run(async |_| {
+            let (subject, body_html, body_text) = get_text(
+                "email/admin_account_recovery",
+                json!({
+                    "url": "https://vault.example.com",
+                    "img_src": "",
+                    "user_name": "Conan O'Brien",
+                    "org_name": "Smith & Sons",
+                    "reset_password": true,
+                    "reset_2fa": false,
+                    "fallback_2fa_email": false,
+                }),
+            )
+            .unwrap();
+
+            assert_eq!(subject, "Admin account recovery from Smith & Sons organization");
+            assert!(body_text.contains("The master password for Conan O'Brien has been changed."), "{body_text}");
+            // The HTML part still needs the escaping
+            assert!(body_html.contains("Conan O&#x27;Brien"), "{body_html}");
+        });
+    }
+
+    #[test]
+    fn password_hint_is_not_html_escaped_in_plain_text() {
+        test_db::run(async |_| {
+            let (_, body_html, body_text) = get_text(
+                "email/pw_hint_some",
+                json!({
+                    "url": "https://vault.example.com",
+                    "img_src": "",
+                    "hint": r#"mum's "usual" & 1=one"#,
+                }),
+            )
+            .unwrap();
+
+            assert!(body_text.contains(r#"Your hint is: *mum's "usual" & 1=one*"#), "{body_text}");
+            // The HTML part still needs the escaping
+            assert!(body_html.contains("mum&#x27;s &quot;usual&quot; &amp; 1&#x3D;one"), "{body_html}");
+        });
+    }
+}
